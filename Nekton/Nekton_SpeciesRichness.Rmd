@@ -39,6 +39,7 @@ Details on the determination of catch per unit effort can be found in the docume
 # Nekton Species Richness
 
 ```{r show_plots, results='asis', echo=FALSE, warning=FALSE}
+library(glue)
 # Ensure SpeciesRichness MA_OV_Stats file is being used
 MA_Ov_Stats <- fread("output/Nekton_SpeciesRichness_MA_Overall_Stats.txt")
 

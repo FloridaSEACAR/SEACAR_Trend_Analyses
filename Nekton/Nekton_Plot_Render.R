@@ -23,7 +23,7 @@ setwd(wd)
 # Create sample location maps? (for MA Report Generation & Atlas)
 create_maps <- TRUE
 
-source("../SEACAR_data_location.R")
+source("../../seacar_data_location.R")
 
 #Set output directory
 out_dir <- "output"
@@ -52,7 +52,7 @@ data <- fread(file_in, sep="|", na.strings="NULL")
 # Apply Managed Area transformation - de-concatenate MA names
 data <- setDT(SEACAR::clean_managed_areas(data, "ma"))
 # Convert NA Managed Area to text-based NA for proper display in summary tables
-data$ManagedAreaName[is.na(data$ManagedAreaName)] <- "NA"
+data[is.na(data$ManagedAreaName), `:=` (ManagedAreaName = "NA")]
 
 cat(paste("The data file used is:", file_short, sep="\n"))
 
@@ -448,7 +448,7 @@ descriptionTable <- data.table()
 # Loop through available managed areas
 for(ma in unique(nek_stats$ManagedAreaName)){
   # Save description in excel workbook
-  descriptionText <- generate_description(data = nek_stats[ManagedAreaName==ma, ], habitat = "Nekton")
+  descriptionText <- SEACAR::generate_description(data = nek_stats[ManagedAreaName==ma, ], habitat = "Nekton")
   descriptionTable <- bind_rows(descriptionTable, descriptionText)
 }
 
