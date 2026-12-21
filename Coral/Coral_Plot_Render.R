@@ -26,7 +26,7 @@ options(scipen=999)
 ids_to_exclude <- c(62, 136, 899, 981, 5040, 5042, 4019)
 
 # Choose analysis type (by Managed Area or by Coral Region)
-analysis <- "ma"
+# analysis <- "ma"
 # analysis <- "coral_region"
 
 analysis_col <- if(analysis=="ma"){
@@ -36,13 +36,9 @@ analysis_col <- if(analysis=="ma"){
 }
 
 # Gets directory of this script and sets it as the working directory
-wd <- dirname(getActiveDocumentContext()$path)
-setwd(wd)
+setwd(this.path::here())
 
-# Create sample location maps? (for MA Report Generation & Atlas)
-create_maps <- TRUE
-
-source("../SEACAR_data_location.R")
+source("../../seacar_data_location.R")
 
 #Set output directory
 out_dir <- if(analysis=="ma"){
@@ -373,7 +369,7 @@ folder_name <- if(analysis=="ma"){
   "CoralSpeciesRichnessFigures_CoralRegion"
 }
 zip(folder_name, files=fig_list)
-setwd(wd)
+setwd(this.path::here())
 
 ## Coral Percent Cover ----
 # Set seed
@@ -755,7 +751,7 @@ folder_name <- if(analysis=="ma"){
   "CoralPCFigures_CoralRegion"
 }
 zip(folder_name, files=fig_list)
-setwd(wd)
+setwd(this.path::here())
 
 ## Coral Community Composition ----
 # Parameter name
@@ -977,11 +973,6 @@ sg1 <- sort(unique(comp_plot_data$SpeciesGroup1))
 sg1_palette <- color_palette[seq(1, length(sg1))]
 names(sg1_palette) <- sg1
 
-# # # Include common names?
-# sg_common <- c("Cephalopods", "Cartilaginous fishes", "Decapod crustaceans", 
-#                "Bony fishes", "Other Chordata", "Marine turtles")
-# names(sg_common) <- sg1
-
 progs <- data.frame(
   ProgramID = comp_plot_data %>% separate_longer_delim(ProgramIDs, ", ") %>% pull(ProgramIDs) %>% unique(),
   ProgramName = comp_plot_data %>% separate_longer_delim(Programs, ", ") %>% pull(Programs) %>% unique()
@@ -1106,6 +1097,10 @@ for(ma in unique(comp_plot_data[[analysis_col]])){
     mutate(mid_label = (start_label + end_label) / 2,
            label_name = paste0("ID_", ProgramIDs, ": ", ProgramName))
   
+  # Grab x-tick values from plot
+  x_ticks <- get_guide_data(p1, aesthetic = "x")
+  # x_ticks <- unique(ggplot_build(p1)$data[[1]]$x)
+  
   # ProgramID timeline
   timeline_plot <- ggplot(timeline_data) +
     geom_linerange(
@@ -1118,14 +1113,12 @@ for(ma in unique(comp_plot_data[[analysis_col]])){
       aes(y = ProgramIDs, label = label_name),
       x = min(label_data$start_label),
       color = "black",
-      size = 2,
-      vjust = 0.5,
-      hjust = -0.01
+      size = 3,
+      vjust = 0,
+      hjust = -0.01,
+      nudge_y = 0.35
     ) +
-    scale_x_continuous(limits = c(minyr-0.5, maxyr+0.5),
-                       breaks = seq(minyr, maxyr, brk)) +
     scale_y_discrete(limits = rev) +
-    scale_color_manual(values = pids_palette) +
     theme_minimal() +
     theme(
       axis.title.y = element_blank(),
@@ -1133,12 +1126,23 @@ for(ma in unique(comp_plot_data[[analysis_col]])){
       axis.ticks.y = element_blank(),
       panel.grid.major.y = element_blank(),
       panel.grid.minor.y = element_blank(),
+      panel.grid.minor.x = element_blank(),
+      panel.grid.major.x = element_blank(),
       axis.title.x = element_blank(),
       axis.text.x = element_blank(),
       axis.ticks.x = element_blank(),
       legend.box.margin = margin(0, 0, 0, 0),
       legend.position = "none"
-    )
+    ) +
+    geom_vline(
+      xintercept = x_ticks$.value, #x_ticks$.value #x_ticks
+      color = "#314963",
+      linetype = "dashed",
+      linewidth = 0.3,
+      alpha = 0.5
+    ) +
+    scale_x_continuous(limits = c(minyr-0.50, maxyr+0.50), 
+                       breaks = seq(minyr, maxyr, brk))
   
   plot <- p1 / timeline_plot + plot_layout(heights = c(5, 2))
   
@@ -1161,10 +1165,10 @@ folder_name <- if(analysis=="ma"){
   "CoralCCFigures_CoralRegion"
 }
 zip(folder_name, files=fig_list)
-setwd(wd)
+setwd(this.path::here())
 
 if(create_maps){
-  coral_pc_data <- data
+  coral_pc_data <- data_pc
   coral_sr_data <- data[ParameterName=="Presence/Absence" & 
                           SpeciesGroup1 %in% c("Grazers and reef dependent species", "Reef fish")]
   coral_cc_data <- data[ParameterName=="Presence/Absence" & 
@@ -1176,50 +1180,31 @@ if(create_maps){
   source("../AllHabitats_Maps.R", echo = T, chdir = T)
 }
 
-##### Generate Table Descriptions
-# Read in Coral SR stats
-coral_sr_stats <- fread(paste0("output/SpeciesRichness/Coral_SpeciesRichness_MA_Overall_Stats.txt"))
-# Read in Coral PC stats
-coral_pc_stats <- fread(paste0("output/PercentCover/Coral_PC_LME_Stats.txt"))
-# Read in Coral CC stats
-coral_cc_stats <- fread(paste0("output/CommunityComposition/Coral_CC_MA_Overall_Stats.txt"))
-# Empty table to store results
-descriptionTable <- data.table()
-# Loop through MAs and apply necessary functions
-for(ma in unique(c(coral_pc_stats[[analysis_col]], coral_sr_stats[[analysis_col]], coral_cc_stats[[analysis_col]]))){
-  if(ma %in% coral_pc_stats[[analysis_col]]){
-    descriptionText <- SEACAR::generate_description(data = coral_pc_stats[get(analysis_col)==ma, ], habitat = "Coral")
-    descriptionTable <- bind_rows(descriptionTable, descriptionText)
+if(analysis=="ma"){
+  ##### Generate Table Descriptions
+  # Read in Coral SR stats
+  coral_sr_stats <- fread(paste0("output/SpeciesRichness/Coral_SpeciesRichness_MA_Overall_Stats.txt"))
+  # Read in Coral PC stats
+  coral_pc_stats <- fread(paste0("output/PercentCover/Coral_PC_LME_Stats.txt"))
+  # Read in Coral CC stats
+  coral_cc_stats <- fread(paste0("output/CommunityComposition/Coral_CC_MA_Overall_Stats.txt"))
+  # Empty table to store results
+  descriptionTable <- data.table()
+  # Loop through MAs and apply necessary functions
+  for(ma in unique(c(coral_pc_stats[[analysis_col]], coral_sr_stats[[analysis_col]], coral_cc_stats[[analysis_col]]))){
+    if(ma %in% coral_pc_stats[[analysis_col]]){
+      descriptionText <- SEACAR::generate_description(data = coral_pc_stats[get(analysis_col)==ma, ], habitat = "Coral")
+      descriptionTable <- bind_rows(descriptionTable, descriptionText)
+    }
+    if(ma %in% coral_sr_stats[[analysis_col]]){
+      descriptionText <- SEACAR::generate_description(data = coral_sr_stats[get(analysis_col)==ma, ], habitat = "Coral")
+      descriptionTable <- bind_rows(descriptionTable, descriptionText)
+    }
+    if(ma %in% coral_cc_stats[[analysis_col]]){
+      descriptionText <- SEACAR::generate_description(data = coral_cc_stats[get(analysis_col)==ma, ], habitat = "Coral")
+      descriptionTable <- bind_rows(descriptionTable, descriptionText)
+    }
   }
-  if(ma %in% coral_sr_stats[[analysis_col]]){
-    descriptionText <- SEACAR::generate_description(data = coral_sr_stats[get(analysis_col)==ma, ], habitat = "Coral")
-    descriptionTable <- bind_rows(descriptionTable, descriptionText)
-  }
-  if(ma %in% coral_cc_stats[[analysis_col]]){
-    descriptionText <- SEACAR::generate_description(data = coral_cc_stats[get(analysis_col)==ma, ], habitat = "Coral")
-    descriptionTable <- bind_rows(descriptionTable, descriptionText)
-  }
+  # Write .csv of text results
+  fwrite(descriptionTable, file = "output/coral_tableDescriptions.csv")  
 }
-
-# Write .csv of text results
-fwrite(descriptionTable, file = "output/coral_tableDescriptions.csv")
-
-# Render report
-for(file_type in c("HTML", "PDF")){
-  if(analysis!="ma") next
-  descriptionColumn <- ifelse(file_type=="PDF", "DescriptionLatex", "DescriptionHTML")
-  tableFormat <- ifelse(file_type=="PDF", "latex", "simple")
-  
-  file_out <-  paste0("Coral_Reef_Report")
-  
-  rmarkdown::render(input = "Coral_Report.Rmd", 
-                    output_format = paste0(tolower(file_type),"_document"),
-                    output_file = paste0("Coral_Reef_Report.", tolower(file_type)),
-                    output_dir = paste0("output/"),
-                    clean=TRUE)
-  #Removes unwanted files created in the rendering process
-  unlink(paste0("output/", file_out, ".md"))
-  unlink(paste0("output/", file_out, "_files"), recursive=TRUE)
-  unlink(paste0("output/", file_out, ".log"))
-}
-

@@ -4,16 +4,16 @@ date: "Last compiled on `r format(Sys.time(), '%d %B, %Y')`"
 output:
   word_document:
     toc: TRUE
-    toc_depth: 2
+    toc_depth: 3
   html_document:
     toc: TRUE
     toc_float: TRUE
-    toc_depth: 2
+    toc_depth: 3
     dev: png
     keep_md: yes
   pdf_document:
     toc: TRUE
-    toc_depth: 2
+    toc_depth: 3
     dev: png
     extra_dependencies: ["float", "booktabs"]
     keep_md: no
@@ -44,43 +44,89 @@ knitr::opts_chunk$set(
 )
 
 #### Bring in necessary stats files for each indicator
-# Bring in Coral PC LME stats
-coral_lme <- fread("output/PercentCover/Coral_PC_LME_Stats.txt")
+#### Bring in both MA and CoralRegion stats files
+# Bring in Coral PC LME stats (MA)
+coral_lme_ma <- fread("output/PercentCover/Coral_PC_LME_Stats.txt")
 # Add period of record column for display in reports
-coral_lme[, `Period of Record` := paste0(EarliestYear, " - ", LatestYear)]
-# Bring in Coral SR overall stats file
-coral_sr_stats <- fread("output/SpeciesRichness/Coral_SpeciesRichness_MA_Overall_Stats.txt")
-# Bring in Coral CC overall stats file
-coral_cc_stats <- fread("output/CommunityComposition/Coral_CC_MA_Overall_Stats.txt")
+coral_lme_ma[, `Period of Record` := paste0(EarliestYear, " - ", LatestYear)]
+# Bring in Coral PC LME stats (CR)
+coral_lme_cr <- fread("output/CoralRegion/PercentCover/Coral_PC_LME_Stats.txt")
+# Add period of record column for display in reports
+coral_lme_cr[, `Period of Record` := paste0(EarliestYear, " - ", LatestYear)]
+# Place both files into a list for easy access
+coral_lme <- list("ma" = coral_lme_ma,
+                  "coral_region" = coral_lme_cr)
+
+# Bring in Coral SR overall stats file (MA)
+coral_sr_stats_ma <- fread("output/SpeciesRichness/Coral_SpeciesRichness_MA_Overall_Stats.txt")
+# Bring in Coral SR overall stats file (CR)
+coral_sr_stats_cr <- fread("output/CoralRegion/SpeciesRichness/Coral_SpeciesRichness_MA_Overall_Stats.txt")
+# Place both files into a list for easy access
+coral_sr_stats <- list("ma" = coral_sr_stats_ma,
+                       "coral_region" = coral_sr_stats_cr)
+
+# Bring in Coral CC overall stats file (MA)
+coral_cc_stats_ma <- fread("output/CommunityComposition/Coral_CC_MA_Overall_Stats.txt")
+# Bring in Coral CC overall stats file (CR)
+coral_cc_stats_cr <- fread("output/CoralRegion/CommunityComposition/Coral_CC_MA_Overall_Stats.txt")
+# Place both files into a list for easy access
+coral_cc_stats <- list("ma" = coral_cc_stats_ma,
+                       "coral_region" = coral_cc_stats_cr[!is.na(CoralRegion)])
 
 #### Declare necessary map and plot locations for each indicator
+#### Bring in both MA and CoralRegion map and plot locations
 # Coral PC
-coral_pc_plots <- list.files("output/PercentCover/Figures", full.names = T, pattern=".png$")
-coral_pc_maps <- str_subset(list.files("output/maps", full.names = T, pattern=".png$"), "_PC_")
+coral_pc_plots <- list(
+  "ma" = list.files("output/PercentCover/Figures", full.names = T, pattern=".png$"),
+  "coral_region" = list.files("output/CoralRegion/PercentCover/Figures", full.names = T, pattern=".png$")
+)
+coral_pc_maps <- list(
+  "ma" = str_subset(list.files("output/maps", full.names = T, pattern=".png$"), "_PC_"),
+  "coral_region" = str_subset(list.files("output/maps/CoralRegion", full.names = T, pattern=".png$"), "_PC_")
+)
 # Coral SR
-coral_sr_plots <- list.files("output/SpeciesRichness/Figures", full.names = T, pattern=".png$")
-coral_sr_maps <- str_subset(list.files("output/maps", full.names = T, pattern=".png$"), "_SpeciesRichness_")
+coral_sr_plots <- list(
+  "ma" = list.files("output/SpeciesRichness/Figures", full.names = T, pattern=".png$"),
+  "coral_region" = list.files("output/CoralRegion/SpeciesRichness/Figures", full.names = T, pattern=".png$")
+)
+coral_sr_maps <- list(
+  "ma" = str_subset(list.files("output/maps", full.names = T, pattern=".png$"), "_SpeciesRichness_"),
+  "coral_region" = str_subset(list.files("output/maps/CoralRegion", full.names = T, pattern=".png$"), "_SpeciesRichness_")
+)
 # Coral CC
-coral_cc_plots <- list.files("output/CommunityComposition/Figures", full.names = T, pattern=".png$")
-coral_cc_maps <- str_subset(list.files("output/maps", full.names = T, pattern=".png$"), "_CC_")
-
-
+coral_cc_plots <- list(
+  "ma" = list.files("output/CommunityComposition/Figures", full.names = T, pattern=".png$"),
+  "coral_region" = list.files("output/CoralRegion/CommunityComposition/Figures", full.names = T, pattern=".png$")
+)
+coral_cc_maps <- list(
+  "ma" = str_subset(list.files("output/maps", full.names = T, pattern=".png$"), "_CC_"),
+  "coral_region" = str_subset(list.files("output/maps/CoralRegion", full.names = T, pattern=".png$"), "_CC_")
+)
 
 #### Functions to assist with plotting and table creation
 # get_plot function locates plot filepath
-get_plot <- function(ma, plot_list){
-  ma_abrev <- MA_All[ManagedAreaName==ma, Abbreviation]
+get_plot <- function(ma, plot_list, region_type = "ma"){
+  ma_abrev <- if(region_type=="ma"){
+    MA_All[ManagedAreaName==ma, Abbreviation]
+  } else {
+    gsub(" ", "", ma)
+  }
   str_subset(plot_list, paste0("_",ma_abrev))
 }
 # get_map function locates map filepath
-get_map <- function(ma, map_list){
-  ma_abrev <- MA_All[ManagedAreaName==ma, Abbreviation]
+get_map <- function(ma, map_list, region_type = "ma"){
+  ma_abrev <- if(region_type=="ma"){
+    MA_All[ManagedAreaName==ma, Abbreviation]
+  } else {
+    gsub(" ", "", ma)
+  }
   str_subset(map_list, paste0("_",ma_abrev))
 }
 # Function to print table of analysis results
-make_table <- function(ma, tableFormat, indicator){
+make_table <- function(ma, tableFormat, indicator, region_type = "ma"){
   result_table <- if(indicator=="Percent Cover") coral_lme else if(indicator=="Grazers and Reef Dependent Species") coral_sr_stats else coral_cc_stats
-  ResultTable <- result_table[ManagedAreaName==ma]
+  ma_column <- if(region_type=="ma") "ManagedAreaName" else "CoralRegion"
+  ResultTable <- result_table[[region_type]][get(ma_column)==ma]
   if(indicator=="Percent Cover"){
     ResultTable <- ResultTable %>% 
       rename(`LME Intercept` = LME_Intercept, 
@@ -90,14 +136,24 @@ make_table <- function(ma, tableFormat, indicator){
       select(`Statistical Trend`, `Period of Record`, `LME Intercept`, `LME Slope`, p)
   } else if(indicator=="Grazers and Reef Dependent Species"){
     ResultTable <- ResultTable %>% 
-      select(-c("AreaID", "ManagedAreaName","ProgramIDs", "Programs", "ParameterName")) %>% 
+      select(-c("ProgramIDs", "Programs", "ParameterName")) %>% 
       rename("StDev"="StandardDeviation") %>%
       mutate(across(where(is.numeric), round, digits = 2))
+    if(region_type=="ma"){
+      ResultTable <- ResultTable %>% select(-c(AreaID, ManagedAreaName))
+    } else {
+      ResultTable <- ResultTable %>% select(-c(CoralRegion))
+    }
   } else {
     ResultTable <- ResultTable %>%
-      select(-c("AreaID", "ManagedAreaName","ProgramIDs", "Programs", "ParameterName", "IncludedSpeciesGroups")) %>%
+      select(-c("ProgramIDs", "Programs", "ParameterName", "IncludedSpeciesGroups")) %>%
       rename("StDev"="StandardDeviation") %>%
       mutate(across(where(is.numeric), round, digits = 2))
+    if(region_type=="ma"){
+      ResultTable <- ResultTable %>% select(-c(AreaID, ManagedAreaName))
+    } else {
+      ResultTable <- ResultTable %>% select(-c(CoralRegion))
+    }
   }
   setDT(ResultTable)
   names(ResultTable) <- gsub("_", "-", names(ResultTable))
@@ -118,76 +174,85 @@ make_table <- function(ma, tableFormat, indicator){
 
 \newpage
 
-# Coral Percent Cover
-
-```{r coral_pc, results='asis', echo=FALSE, warning=FALSE}
-ind <- "Percent Cover"
-for(ma in unique(coral_lme$ManagedAreaName)){
-  fig_caption <- figureCaptions[HabitatName=="Coral Reef" & IndicatorName==ind, FigureCaptions]
-  desc <- descriptionTable[ManagedAreaName==ma & HabitatName=="Coral/Coral Reef" & IndicatorName==ind, get(descriptionColumn)]
+```{r render_reports, results='asis', echo=FALSE, warning=FALSE}
+for(region_type in c("ma", "coral_region")){
+  region_name <- if(region_type=="ma") "Managed Area" else "Coral Region"
+  ma_column <- if(region_type=="ma") "ManagedAreaName" else "CoralRegion"
   cat("  \n")
-  cat(glue("## {ma}"))
-  plot_loc <- get_plot(ma, plot_list = coral_pc_plots)
+  cat(glue("# Indicators by {region_name}"))
   cat("  \n")
-  SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
+  cat("## Percent Cover")
   cat("  \n")
-  SEACAR::subchunkify(make_table(ma, tableFormat, indicator = ind))
+  ind <- "Percent Cover"
+  for(ma in unique(coral_lme[[region_type]][[ma_column]])){
+    fig_caption <- figureCaptions[HabitatName=="Coral Reef" & IndicatorName==ind, FigureCaptions]
+    desc <- descriptionTable[ManagedAreaName==ma & HabitatName=="Coral/Coral Reef" & IndicatorName==ind, get(descriptionColumn)]
+    cat("  \n")
+    cat(glue("### {ma}"))
+    plot_loc <- get_plot(ma, plot_list = coral_pc_plots[[region_type]], region_type = region_type)
+    cat("  \n")
+    SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
+    cat("  \n")
+    SEACAR::subchunkify(make_table(ma, tableFormat, indicator = ind, region_type = region_type))
+    cat("  \n")
+    cat(desc)
+    cat("  \n")
+    map_loc <- get_map(ma, map_list = coral_pc_maps[[region_type]], region_type = region_type)
+    cat("![](", map_loc,")")
+    cat("  \n")
+  }
+  
   cat("  \n")
-  cat(desc)
+  cat("\\newpage")
   cat("  \n")
-  map_loc <- get_map(ma, map_list = coral_pc_maps)
-  cat("![](", map_loc,")")
+  
+  cat("## Grazers and Reef Dependent Species Richness")
   cat("  \n")
-}
-```
-
-\newpage
-
-# Coral Grazers and Reef Dependent Species Richness
-
-```{r coral_sr, results='asis', echo=FALSE, warning=FALSE}
-ind <- "Grazers and Reef Dependent Species"
-for(ma in unique(coral_sr_stats$ManagedAreaName)){
-  fig_caption <- figureCaptions[HabitatName=="Coral Reef" & IndicatorName==ind, FigureCaptions]
-  desc <- descriptionTable[ManagedAreaName==ma & HabitatName=="Coral/Coral Reef" & IndicatorName==ind, get(descriptionColumn)]
+  
+  ind <- "Grazers and Reef Dependent Species"
+  for(ma in unique(coral_sr_stats[[region_type]][[ma_column]])){
+    fig_caption <- figureCaptions[HabitatName=="Coral Reef" & IndicatorName==ind, FigureCaptions]
+    desc <- descriptionTable[ManagedAreaName==ma & HabitatName=="Coral/Coral Reef" & IndicatorName==ind, get(descriptionColumn)]
+    cat("  \n")
+    cat(glue("### {ma}"))
+    plot_loc <- get_plot(ma, plot_list = coral_sr_plots[[region_type]], region_type = region_type)
+    cat("  \n")
+    SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
+    cat("  \n")
+    SEACAR::subchunkify(make_table(ma, tableFormat, indicator = ind, region_type = region_type))
+    cat("  \n")
+    cat(desc)
+    cat("  \n")
+    map_loc <- get_map(ma, map_list = coral_sr_maps[[region_type]], region_type = region_type)
+    cat("![](", map_loc,")")
+    cat("  \n")
+  }
+  
   cat("  \n")
-  cat(glue("## {ma}"))
-  plot_loc <- get_plot(ma, plot_list = coral_sr_plots)
+  cat("\\newpage")
   cat("  \n")
-  SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
+  
+  cat("## Community Composition")
   cat("  \n")
-  SEACAR::subchunkify(make_table(ma, tableFormat, indicator = ind))
-  cat("  \n")
-  cat(desc)
-  cat("  \n")
-  map_loc <- get_map(ma, map_list = coral_sr_maps)
-  cat("![](", map_loc,")")
-  cat("  \n")
-}
-```
-
-\newpage
-
-# Coral Community Composition
-
-```{r coral_cc, results='asis', echo=FALSE, warning=FALSE}
-ind <- "Community Composition"
-for(ma in unique(coral_cc_stats$ManagedAreaName)){
-  fig_caption <- figureCaptions[HabitatName=="Coral Reef" & IndicatorName==ind, FigureCaptions]
-  desc <- descriptionTable[ManagedAreaName==ma & HabitatName=="Coral/Coral Reef" & IndicatorName==ind, get(descriptionColumn)]
-  cat("  \n")
-  cat(glue("## {ma}"))
-  plot_loc <- get_plot(ma, plot_list = coral_cc_plots)
-  cat("  \n")
-  SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
-  cat("  \n")
-  SEACAR::subchunkify(make_table(ma, tableFormat, indicator = ind))
-  cat("  \n")
-  cat(desc)
-  cat("  \n")
-  map_loc <- get_map(ma, map_list = coral_cc_maps)
-  cat("![](", map_loc,")")
-  cat("  \n")
+  
+  ind <- "Community Composition"
+  for(ma in unique(coral_cc_stats[[region_type]][[ma_column]])){
+    fig_caption <- figureCaptions[HabitatName=="Coral Reef" & IndicatorName==ind, FigureCaptions]
+    desc <- descriptionTable[ManagedAreaName==ma & HabitatName=="Coral/Coral Reef" & IndicatorName==ind, get(descriptionColumn)]
+    cat("  \n")
+    cat(glue("### {ma}"))
+    plot_loc <- get_plot(ma, plot_list = coral_cc_plots[[region_type]], region_type = region_type)
+    cat("  \n")
+    SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
+    cat("  \n")
+    SEACAR::subchunkify(make_table(ma, tableFormat, indicator = ind, region_type = region_type))
+    cat("  \n")
+    cat(desc)
+    cat("  \n")
+    map_loc <- get_map(ma, map_list = coral_cc_maps[[region_type]], region_type = region_type)
+    cat("![](", map_loc,")")
+    cat("  \n")
+  }
 }
 ```
 
@@ -199,7 +264,7 @@ The following sections outline the `Coral_Plot_Render.R` script which executes t
 
 The analytical process for Coral Reef habitat is split into three separate analyses: Percent Cover, Grazers and Reef Dependent Species Richness, and Community Composition. The following sections outline the initial steps that are taken prior to the analyses and apply to all three analyses. The `analysis` variable allows the user to perform the analyses for either ORCP Managed Areas or Coral Regions.
 
-The following programs are excluded from the analysis due to lack of comparability based on SME determinations:
+The following programs are excluded from the analysis due to lack of comparability based on subject matter expert (SME) determinations:
 ```{r, echo = FALSE, warning = FALSE}
 kable(excluded_program_table, format = tableFormat,
       caption = "Programs excluded from analysis",
@@ -280,7 +345,7 @@ cat(paste("The data file(s) used:", file_short, sep="\n"))
 
 \newpage
 
-## Coral Grazers and Reef Dependent Species Richness
+## Grazers and Reef Dependent Species Richness
 
 The analyses for grazers and reef-dependent species richness involve the use of Presence/Absence data (filtering for presence), filtered for the following SpeciesGroup1 values: `Grazers and reef dependent species` and `Reef fish`. The diversity of grazers and reef-dependent species over time was visualized by plotting the annual average numbers of species observed annually within each of the species groups listed above.
 
@@ -584,7 +649,7 @@ setwd(wd)
 
 \newpage
 
-## Coral Percent Cover
+## Percent Cover
 
 The analyses for percent cover involve the use of percent cover data, filtered for the following SpeciesGroup1 values: `Octocorals`, `Milleporans`, and `Scleractinians`. Linear mixed-effects (LME) models (from R package `nlme`) are performed in order to analyze the annual changes in the coverage of coral reef species over time. The models include sample location as a random effect to account for the fact that the locations sampled within a managed area in any given year represent only a handful of the many possible sampling locations. The models are only run for managed areas that had time series with at least five years of data.
 
@@ -975,7 +1040,7 @@ setwd(wd)
 
 ```
 
-## Coral Community Composition
+## Community Composition
 
 The community composition of coral reefs over time was visualized by plotting the average number of species observed annually within each of nine groups: false corals (*corallimorpharians*), blue-green algae (*cyanobacteria*), *macroalgae*, fire corals (*milleporans*), soft corals (*octocorals*), sponges (*porifera*), stony corals (*scleractinians*), *zoanthids*, and *others*.
 
@@ -1411,7 +1476,7 @@ Once all analyses have been performed and all statistical outputs and figures ha
 
 ##### Mapping
 if(create_maps){
-  coral_pc_data <- data
+  coral_pc_data <- data_pc
   coral_sr_data <- data[
     ParameterName=="Presence/Absence" & 
       SpeciesGroup1 %in% c("Grazers and reef dependent species", "Reef fish")]
