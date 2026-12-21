@@ -14,7 +14,7 @@ library(extrafont)
 library(magick)
 library(sf)
 library(mapview)
-mapviewOptions(fgb = FALSE)
+mapviewOptions(fgb = FALSE, basemaps = c("OpenStreetMap.Mapnik"))
 library(ggtext)
 library(glue)
 library(rstudioapi)
@@ -41,21 +41,18 @@ SAV4[, monthdate := floor_date(SampleDate, unit = "months")]
 
 SAV4_sum <- distinct(SAV4[, .(BB_allmn = mean(BB_all), BB_allsd = sd(BB_all)), by = list(ManagedAreaName, SiteIdentifier, monthdate, analysisunit)])
 
-samplocs <- SEACAR::GeoData$pointLocations %>% st_make_valid %>% st_transform(crs = 4326)
-samplocs_sav <- subset(samplocs, samplocs$LocationID %in% unique(SAV4$LocationID))
-
-linelocs <- SEACAR::GeoData$lineLocations %>% st_make_valid %>% st_transform(crs = 4326)
-linelocs_sav <- subset(linelocs, linelocs$LocationID %in% unique(SAV4$LocationID))
-
-linelocs_sav$RawLineStr <- NULL
-samplocs2 <- bind_rows(samplocs_sav, linelocs_sav)
-samplocs2$len <- st_length(samplocs2$geometry)
-samplocs3 <- st_centroid(samplocs2)
+# Gather unique SAV sampling locations and convert to geospatial object
+samplocs <- SAV4 %>% group_by(LocationID, ProgramID, ProgramLocationID, OriginalLatitude, OriginalLongitude) %>%
+  summarise() %>%
+  sf::st_as_sf(coords = c("OriginalLongitude", "OriginalLatitude"), crs = 4326)
+# Add 500m buffer around all points. This will allow us to locate WQ sampling nearby to SAV sampling locations
+samplocs$len <- st_length(samplocs$geometry)
+samplocs2 <- st_centroid(samplocs)
 minbuff <- 500
 units(minbuff) <- "m"
-sampbuffs <- st_buffer(samplocs3, ifelse(samplocs3$len > minbuff, samplocs3$len, minbuff))
+sampbuffs <- st_buffer(samplocs2, ifelse(samplocs2$len > minbuff, samplocs2$len, minbuff))
 
-# mapview(linelocs_sav, col.regions = "dodgerblue") +
+# mapview(samplocs, col.regions = "dodgerblue") +
 #   mapview(sampbuffs, col.regions = "firebrick")
 
 # Load DDI exports of water quality/clarity data
@@ -68,7 +65,7 @@ for(file in watdat_files){
   if(nrow(df)==0) next
   df$OriginalLatitude <- as.double(df$OriginalLatitude)
   df$OriginalLongitude <- as.double(df$OriginalLongitude)
-  df$ProgramName <- as.double(df$ProgramName)
+  df$ProgramName <- as.character(df$ProgramName)
   disc <- bind_rows(disc, df)
 }
 
@@ -88,7 +85,7 @@ openxlsx::write.xlsx(grouped_results, file = "output/DiscreteWQ_MA_SummaryStatis
 rm(grouped_results)
 
 disc_sf <- st_as_sf(disc[!is.na(OriginalLongitude) & !is.na(OriginalLatitude), ], coords = c("OriginalLongitude", "OriginalLatitude"), crs = 4326)
-disc_sav <- st_join(disc_sf, sampbuffs[, c("LocationID", "geometry")], join = st_intersects, left = T)
+disc_sav <- st_join(disc_sf, sampbuffs[, c("geometry")], join = st_intersects, left = T)
 st_geometry(disc_sav) <- NULL
 setDT(disc_sav)
 disc_sav <- unique(disc_sav)
@@ -120,10 +117,6 @@ disc_sav$YearMonthDec <- disc_sav$Year + ((disc_sav$Month-0.5) / 12)
 # Trim disc_sav to growing months
 disc_sav_trimmed <- disc_sav[Month >= 4 & Month <=10, ]
 
-samplocs3$Latitude_D[which(is.na(samplocs3$Latitude_D))] <- lapply(samplocs3$geometry[which(is.na(samplocs3$Latitude_D))], function(x) x[2])
-samplocs3$Longitude_[which(is.na(samplocs3$Longitude_))] <- lapply(samplocs3$geometry[which(is.na(samplocs3$Longitude_))], function(x) x[1])
-
-SAV4 <- merge(SAV4, samplocs3[, c("LocationID", "Latitude_D", "Longitude_")], by = "LocationID", all.x = TRUE)
 SAV4[, MA := ManagedAreaName]
 saveRDS(SAV4, paste0("data/SAV4_", Sys.Date(), ".rds"))
 # SAV4 <- readRDS("data/SAV4_2024-10-07.rds")
@@ -162,8 +155,8 @@ data_directory <- list()
 
 for(m in unique(SAV4$MA)){
 # for(m in "Estero Bay Aquatic Preserve"){
-  ma_abrev <- MA_All[ManagedAreaName==m, Abbreviation]
-  savdat_m <- savdat[ManagedAreaName == m, ]
+  ma_abrev <- MA_All[str_detect(ManagedAreaName, m), Abbreviation]
+  savdat_m <- savdat[str_detect(ManagedAreaName, m), ]
   if(nrow(savdat_m) == 0) next # skip if no data
   if(length(unique(savdat_m$Year))<5) next # skip if not enough years of data
   
@@ -179,12 +172,12 @@ for(m in unique(SAV4$MA)){
     if(p %in% c("Chl a","Total Nitrogen")){
       if(p=="Chl a"){
         params <- c("Chl a corr", "Chl a uncorr")
-        axis2units <- disc_sav[ManagedAreaName == m & ParameterName == "Chl a corr", unique(ParameterUnits)]
+        axis2units <- disc_sav[str_detect(ManagedAreaName, m) & ParameterName == "Chl a corr", unique(ParameterUnits)]
         title <- "Chl a Corrected and Uncorrected"
         filename_param <- "Chla"
       } else if(p=="Total Nitrogen"){
         params <- c("Total Nitrogen", "Total Phosphorus")
-        axis2units <- disc_sav[ManagedAreaName == m & ParameterName == "Total Nitrogen", unique(ParameterUnits)]
+        axis2units <- disc_sav[str_detect(ManagedAreaName, m) & ParameterName == "Total Nitrogen", unique(ParameterUnits)]
         title <- "Total Nitrogen and Total Phosphorus"
         filename_param <- "TN_TP"
       }
@@ -194,7 +187,7 @@ for(m in unique(SAV4$MA)){
       names(vals) <- params
       
       watdat_mw <- disc_sav_trimmed[
-        ManagedAreaName == m & ParameterName %in% params, .(
+        str_detect(ManagedAreaName, m) & ParameterName %in% params, .(
           mean = mean(ResultValue),
           median = median(ResultValue),
           sd = sd(ResultValue),
@@ -212,7 +205,7 @@ for(m in unique(SAV4$MA)){
       nyr <- max_year - min_year
       nbrks <- ifelse(plyr::round_any(nyr, 5, f = ceiling) / 5 <= 3, 5, plyr::round_any(nyr, 5, f = ceiling) / 5)
       
-      watdat_mw <- watdat_mw[Year >= min_year]
+      watdat_mw <- watdat_mw[Year >= min_year & Year <= max_year]
       
       # Store tables in data directory
       data_directory[["watdat_mw"]][[m]][[p]] <- watdat_mw
@@ -222,40 +215,35 @@ for(m in unique(SAV4$MA)){
         geom_hline(yintercept = 0, color = "grey25", lwd = 0.5) +
         geom_bar(data = savdat_m, aes(x = Year, y = mean), stat = "identity", position = "dodge", fill=bar_color, alpha = 0.5) +
         geom_line(data = watdat_mw, aes(x = Year, y = mean / axis2scale, color = ParameterName), lty = "solid", lwd = 1) +
-        # geom_point(data = watdat_mw, aes(x = Year, y = mean / axis2scale, color = ParameterName), shape = 21, fill = mean_col, size = 1.5) +
         scale_y_continuous(sec.axis = sec_axis(name = glue("Annual Mean {title} ({axis2units})"),
-                                               trans = ~. * axis2scale)) +
+                                               transform = ~ . * axis2scale)) +
         plot_theme +
         labs(x = "Year", y = "Annual Mean Braun Blanquet Score", 
-             title = glue("{m}<br>{title} ({axis2units})"),
+             title = glue("{m}\n{title} ({axis2units})"),
              subtitle = "Limited to Growing Season (Apr - Oct)",
              fill = "Species",
              color = "Parameter") +
-        theme(plot.title = element_markdown(),
-              axis.text.y.right = element_markdown(color = mean_col),
-              axis.title.y.right = element_markdown(color = mean_col)) +
-        scale_x_continuous(n.breaks = nbrks, limits = c(min_year, max_year)) +
+        theme(plot.title = element_text(),
+              axis.text.y.right = element_text(color = mean_col),
+              axis.title.y.right = element_text(color = mean_col)) +
+        scale_x_continuous(breaks = scales::breaks_pretty(n=nbrks), limits = c(min_year-0.5, max_year+0.5)) +
         scale_color_manual(
           name = "Parameter",
           values = vals) +
-        scale_fill_manual(
-          name = "Species",
-          values = spcols
-        ) +
         facet_wrap(~analysisunit)
       
       # Save plot
-      ggsave(filename = paste0("output/", ma_abrev, "_", filename_param, "_", Sys.Date(), ".png"),
+      ggsave(filename = paste0("output/", ma_abrev, "_", filename_param, ".png"),
              plot = plot_miw,
              height = h,
              width = 10,
              units = "in",
              dpi = 200)
-      print(paste0("Saving plot: ", paste0("output/", ma_abrev, "_", filename_param, "_", Sys.Date(), ".png")))
+      print(paste0("Saving plot: ", paste0("output/", ma_abrev, "_", filename_param, ".png")))
     } else {
       
       watdat_mw <- disc_sav_trimmed[
-        ManagedAreaName == m & ParameterName == p, .(
+        str_detect(ManagedAreaName, m) & ParameterName == p, .(
           mean = mean(ResultValue),
           median = median(ResultValue),
           sd = sd(ResultValue),
@@ -266,7 +254,7 @@ for(m in unique(SAV4$MA)){
       if(length(unique(watdat_mw$Year))<10) next
       
       axis2scale <- max(watdat_mw$mean) / 5
-      axis2units <- disc_sav_trimmed[ManagedAreaName == m & ParameterName == p, unique(ParameterUnits)]
+      axis2units <- disc_sav_trimmed[str_detect(ManagedAreaName, m) & ParameterName == p, unique(ParameterUnits)]
       
       min_year <- min(savdat_m$Year)
       max_year <- max(savdat_m$Year)
@@ -291,15 +279,15 @@ for(m in unique(SAV4$MA)){
           scale_y_continuous(sec.axis = sec_axis(name = glue("Annual Mean {p} ({axis2units})"),
                                                  trans = ~. * axis2scale)) +
           plot_theme +
-          theme(plot.title = element_markdown(),
-                axis.text.y.right = element_markdown(color = mean_col),
-                axis.title.y.right = element_markdown(color = mean_col)) +
-          scale_x_continuous(n.breaks = nbrks, limits = c(min_year, max_year)) +
+          theme(plot.title = element_text(),
+                axis.text.y.right = element_text(color = mean_col),
+                axis.title.y.right = element_text(color = mean_col)) +
+          scale_x_continuous(breaks = scales::breaks_pretty(n=nbrks), limits = c(min_year-0.5, max_year+0.5)) +
           scale_linetype_manual(values = c("mean" = "solid", "min/max" = "dashed")) +
           scale_color_manual(values = c("mean" = mean_col, "min/max" = minmax_col)) +
           labs(x = "Year", 
                y = "Annual Mean Braun Blanquet Score", 
-               title = glue("{m}<br>{p} ({axis2units})"),
+               title = glue("{m}\n{p} ({axis2units})"),
                subtitle = "Limited to Growing Season (Apr - Oct)",
                fill = "Species",
                linetype = "Value type",
@@ -308,7 +296,7 @@ for(m in unique(SAV4$MA)){
       } else {
         # Include units in parameter display, except for pH
         scale_title <- ifelse(p=="pH", glue("Annual mean {p}"), glue("Annual mean {p} ({axis2units})"))
-        plot_title <- ifelse(p=="pH", glue("{m}<br>{p}"), glue("{m}<br>{p} ({axis2units})"))
+        plot_title <- ifelse(p=="pH", glue("{m}\n{p}"), glue("{m}\n{p} ({axis2units})"))
         
         plot_miw <- ggplot() +
           geom_hline(yintercept = 0, color = "grey25", lwd = 0.5) +
@@ -324,20 +312,20 @@ for(m in unique(SAV4$MA)){
                subtitle = "Limited to Growing Season (Apr - Oct)",
                fill = "Species",
                color = "Parameter") +
-          theme(plot.title = element_markdown(),
-                axis.text.y.right = element_markdown(color = mean_col),
-                axis.title.y.right = element_markdown(color = mean_col)) +
-          scale_x_continuous(n.breaks = nbrks, limits = c(min_year, max_year)) +
+          theme(plot.title = element_text(),
+                axis.text.y.right = element_text(color = mean_col),
+                axis.title.y.right = element_text(color = mean_col)) +
+          scale_x_continuous(breaks = scales::breaks_pretty(n=nbrks), limits = c(min_year-0.5, max_year+0.5)) +
           facet_wrap(~analysisunit)        
       }
       # Save plot
-      ggsave(filename = paste0("output/", ma_abrev, "_", str_replace_all(p, " ", ""), "_", Sys.Date(), ".png"),
+      ggsave(filename = paste0("output/", ma_abrev, "_", str_replace_all(p, " ", ""), ".png"),
              plot = plot_miw,
              height = h,
              width = 10,
              units = "in",
              dpi = 200)
-      print(paste0("Saving plot: ", paste0("output/", ma_abrev, "_", str_replace_all(p, " ", ""), "_", Sys.Date(), ".png")))
+      print(paste0("Saving plot: ", paste0("output/", ma_abrev, "_", str_replace_all(p, " ", ""), ".png")))
     }
   }
 }
