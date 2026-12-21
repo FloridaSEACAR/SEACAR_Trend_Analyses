@@ -18,6 +18,10 @@ setwd(this.path::here())
 source("../carto_key.R")
 
 # analysis <- "ma"
+# analysis <- "coral_region"
+
+# Declare column name for proper retrieval by analysis type
+analysis_col <- if(analysis=="ma") "ManagedAreaName" else if(analysis=="oimmp") "OIMMP" else if(analysis=="coral_region") "CoralRegion"
 
 # hab <- "Coastal Wetlands"
 # hab <- "Coral Reef"
@@ -25,7 +29,11 @@ source("../carto_key.R")
 # hab <- "Oyster Reef"
 # hab <- "Submerged Aquatic Vegetation"
 
-# Add ma boundaries, optionally buffer for CW
+if(analysis=="coral_region" & !hab=="Coral Reef"){
+  stop("CoralRegion was specified as the analysis type but the habitat supplied was not Coral Reef.")
+}
+
+# Optionally add buffer (only applies to coastal wetlands)
 add_buff_boundary <- TRUE
 
 addCircleLegend_temp <- function(
@@ -160,6 +168,9 @@ habs <- data.table(
 )
 # Declare output location for map exports
 output_loc <- paste0(habs[Habitat==hab, HabitatFolder], "/output/maps/")
+if(analysis=="coral_region"){
+  output_loc <- paste0(output_loc, "CoralRegion/")
+}
 
 # Remove all previous maps from this location before rendering new maps
 map_files <- list.files(output_loc, full=T)
@@ -199,7 +210,11 @@ if(hab=="Coastal Wetlands"){
 } else if(hab=="Submerged Aquatic Vegetation"){
   data <- fread("SAV/output/SAV_DataUsed.txt", sep='|')
 } else {
-  data <- fread(file, sep = "|", na.strings = "NULL") %>% SEACAR::clean_managed_areas(type = "ma")
+  if(analysis=="ma"){
+    data <- fread(file, sep = "|", na.strings = "NULL") %>% SEACAR::clean_managed_areas(type = "ma")
+  } else if(analysis=="coral_region"){
+    data <- fread(file, sep = "|", na.strings = "NULL") %>% filter(!is.na(CoralRegion))
+  }
 }
 
 # Export date
@@ -210,14 +225,17 @@ rcp <- SEACAR::GeoData$`RCP Boundaries`
 # Load in OIMMP shapefiles
 oimmp_boundaries <- SEACAR::GeoData$OIMMP
 # Load in CW-buffered boundaries
-ma_buff_boundaries <- ma_buff_boundaries <- st_read("C:/SEACAR Data/SEACARshapes/BoundaryUpdate2025oct3/ORCP_MA_Coral_MAbuff_CHIMMP_OIMMP_2025oct3.shp") %>%
+ma_buff_boundaries <- st_read("C:/SEACAR Data/SEACARshapes/BoundaryUpdate2025oct3/ORCP_MA_Coral_MAbuff_CHIMMP_OIMMP_2025oct3.shp") %>%
   filter(MA_NameBuf!="9999") %>% 
   group_by(MA_NameBuf, MA_AreaIDB) %>% 
   summarise(geometry = st_union(geometry)) %>%
   st_make_valid() %>% st_transform(4326)
+coral_boundaries <- st_read("C:/SEACAR Data/SEACARshapes/BoundaryUpdate2025oct3/ORCP_MA_Coral_MAbuff_CHIMMP_OIMMP_2025oct3.shp") %>%
+  filter(Coral_Regi!="9999") %>% 
+  group_by(Coral_Regi) %>%
+  summarise(geometry = st_union(geometry)) %>%
+  st_make_valid() %>% st_transform(4326)
 
-# Declare column name for proper retrieval by analysis type
-analysis_col <- ifelse(analysis=="ma", "ManagedAreaName", "OIMMP")
 # List of columns to group by
 if(hab=="Submerged Aquatic Vegetation"){
   cols_to_group <- c(analysis_col, "ProgramID", "ProgramName", "ProgramLocationID", 
@@ -251,7 +269,7 @@ seacar_palette <- c("#964059", "#E05E7B", "#E98C86", "#F1B8AB", "#F8CAAA",
 # Determine programs which occur most frequently
 all_programs <- df %>%
   group_by(ProgramID, ProgramName) %>%
-  reframe(count = length(unique(ManagedAreaName)))
+  reframe(count = length(unique(!!sym(analysis_col))))
 
 if(nrow(all_programs)<=15){
   freq_programs <- all_programs %>% pull(ProgramName) %>% sort()
@@ -339,8 +357,8 @@ shorten_program_names <- function(program_names, cutoff=50){
   }
 }
 
-for(ma in unique(data$ManagedAreaName)){
-  if(is.na(ma)) next
+for(ma in unique(data[[analysis_col]])){
+  if(is.na(ma) | ma=="NA") next
   # Set up watermark text display
   if(hab=="Coastal Wetlands"){
     indicators <- c("Species Composition")
@@ -356,19 +374,19 @@ for(ma in unique(data$ManagedAreaName)){
     coral_sr_programs <- coral_sr_data %>% 
       group_by(!!sym(analysis_col), ProgramID, ProgramName, ProgramLocationID, 
                LocationID, IndicatorName, ParameterName, OriginalLatitude, OriginalLongitude) %>%
-      reframe(n_data = n()) %>%
+      reframe(n_data = length(unique(SampleDate))) %>%
       sf::st_as_sf(coords = c("OriginalLongitude", "OriginalLatitude"), crs = 4326)
     
     coral_pc_programs <- coral_pc_data %>% 
       group_by(!!sym(analysis_col), ProgramID, ProgramName, ProgramLocationID, 
                LocationID, IndicatorName, ParameterName, OriginalLatitude, OriginalLongitude) %>%
-      reframe(n_data = n()) %>%
+      reframe(n_data = length(unique(SampleDate))) %>%
       sf::st_as_sf(coords = c("OriginalLongitude", "OriginalLatitude"), crs = 4326)
     
     coral_cc_programs <- coral_cc_data %>%
       group_by(!!sym(analysis_col), ProgramID, ProgramName, ProgramLocationID, 
                LocationID, IndicatorName, ParameterName, OriginalLatitude, OriginalLongitude) %>%
-      reframe(n_data = n()) %>%
+      reframe(n_data = length(unique(SampleDate))) %>%
       sf::st_as_sf(coords = c("OriginalLongitude", "OriginalLatitude"), crs = 4326)
     
     data_subset <- list(
@@ -393,12 +411,20 @@ for(ma in unique(data$ManagedAreaName)){
     data_subset <- list(df)
   }
   # Get abbreviated MA name
-  ma_abrev <- ifelse(analysis=="ma", MA_All[ManagedAreaName==ma, Abbreviation], gsub(" ", "_", ma))
+  ma_abrev <- if(analysis=="ma"){
+    MA_All[ManagedAreaName==ma, Abbreviation]
+  } else if(analysis=="oimmp"){
+    gsub(" ", "_", ma)
+  } else if(analysis=="coral_region"){
+    gsub(" ", "", ma)
+  }
   # locate shape file for a given MA
   if(analysis=="ma"){
     ma_shape <- SEACAR::find_shape(rcp, ma)
-  } else {
+  } else if(analysis=="oimmp"){
     ma_shape <- oimmp_boundaries %>% filter(OIMMP==ma)
+  } else if(analysis=="coral_region"){
+    ma_shape <- coral_boundaries %>% filter(Coral_Regi==ma)
   }
   
   # Set legend location variable
@@ -414,7 +440,11 @@ for(ma in unique(data$ManagedAreaName)){
     if(hab == "Submerged Aquatic Vegetation"){
       df_ma <- data_subset[[1]] %>% filter(ManagedAreaName==ma & IndicatorName==ind)
     } else if(hab == "Coral Reef"){
-      df_ma <- data_subset[[ind]] %>% filter(ManagedAreaName==ma & IndicatorName==ind & ParameterName==param)
+      if(analysis=="ma"){
+        df_ma <- data_subset[[ind]] %>% filter(ManagedAreaName==ma & IndicatorName==ind & ParameterName==param)
+      } else if(analysis=="coral_region"){
+        df_ma <- data_subset[[ind]] %>% filter(CoralRegion==ma & IndicatorName==ind & ParameterName==param) 
+      }
     } else {
       df_ma <- data_subset[[1]] %>% filter(ManagedAreaName==ma & IndicatorName==ind & ParameterName==param)
     }
@@ -476,9 +506,12 @@ for(ma in unique(data$ManagedAreaName)){
     if(analysis=="ma"){
       fig_text <- tags$div(HTML(glue("{ma} - {hab_display} - {ind_display} - {param_display} - Export Date: {exportDate}")),
                            style = "margin-bottom:10px;")      
-    } else {
+    } else if(analysis=="oimmp"){
       fig_text <- tags$div(HTML(glue("OIMMP: {ma} - {hab_display} - {ind_display} - {param_display} - Export Date: {exportDate}")),
                            style = "margin-bottom:10px;")    
+    } else if(analysis=="coral_region"){
+      fig_text <- tags$div(HTML(glue("Coral Region: {ma} - {hab_display} - {ind_display} - {param_display} - Export Date: {exportDate}")),
+                           style = "margin-bottom:10px;") 
     }
     
     # get coordinates to set zoom level
@@ -486,10 +519,11 @@ for(ma in unique(data$ManagedAreaName)){
     if(analysis=="ma"){
       shape_coordinates <- SEACAR::get_shape_coordinates(ma_shape)
     } else {
-      shape_coordinates <- data.frame(xmin = min(df_ma$OriginalLongitude),
-                                      ymin = min(df_ma$OriginalLatitude),
-                                      xmax = max(df_ma$OriginalLongitude), 
-                                      ymax = max(df_ma$OriginalLatitude))
+      # shape_coordinates <- data.frame(xmin = min(df_ma$OriginalLongitude),
+      #                                 ymin = min(df_ma$OriginalLatitude),
+      #                                 xmax = max(df_ma$OriginalLongitude), 
+      #                                 ymax = max(df_ma$OriginalLatitude))
+      shape_coordinates <- as.data.frame(as.list(st_bbox(df_ma)))
     }
     
     # Apply shift where necessary
@@ -504,7 +538,7 @@ for(ma in unique(data$ManagedAreaName)){
     # Apply linebreaks to long program names
     labs <- shorten_program_names(unique(df_ma$ProgramName), cutoff=60)
     # Title for boundary based on analysis type
-    boundary_title <- ifelse(analysis=="ma", "ORCP Boundary", "OIMMP Boundary")
+    boundary_title <- if(analysis=="ma") "ORCP Boundary" else if(analysis=="oimmp") "OIMMP Boundary" else if(analysis=="coral_region") "Coral Region"
     
     # Function to set radius / circle size by # of samples (for legend)
     if(ma_abrev=="BBSAP" & hab=="Coastal Wetlands"){
@@ -524,11 +558,7 @@ for(ma in unique(data$ManagedAreaName)){
         calc_radius <- function(n){sqrt(n)}
       }
     } else if(hab=="Coral Reef"){
-      if(ma_abrev %in% c("KJCAP", "FKNMS") & ind=="Grazers and Reef Dependent Species"){
-        calc_radius <- function(n){log(n)}
-      } else {
-        calc_radius <- function(n){log(n)*5}
-      }
+      calc_radius <- function(n){log(n)*5}
     } else {
       calc_radius <- function(n){log(n)*5}
     }
@@ -576,10 +606,14 @@ for(ma in unique(data$ManagedAreaName)){
       ) %>% 
       prependContent(border_style)
     
-    # Add inset map to OIMMP maps
-    if(analysis=="oimmp"){
+    # Add inset map to OIMMP & CoralRegion maps
+    if(analysis %in% c("oimmp", "coral_region")){
+      centerPoint <- c(
+        mean(c(shape_coordinates$ymin, shape_coordinates$ymax)),
+        mean(c(shape_coordinates$xmin, shape_coordinates$xmax))
+      )
       map <- map %>%
-        addMiniMap(centerFixed = c(mean(df_ma$OriginalLatitude),mean(df_ma$OriginalLongitude)), 
+        addMiniMap(centerFixed = centerPoint, 
                    zoomLevelOffset = -5, 
                    position = 'topleft', 
                    tiles = paste0("https://basemaps.cartocdn.com/rastertiles/light_nolabels/{z}/{x}/{y}.png?key=", carto_key))
