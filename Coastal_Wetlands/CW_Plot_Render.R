@@ -20,7 +20,7 @@ setwd(wd)
 # Create sample location maps? (for MA Report Generation & Atlas)
 create_maps <- TRUE
 
-source("../SEACAR_data_location.R")
+source("../../seacar_data_location.R")
 
 #Sets abbreviation or label to be used in file names
 param_file <- "SpeciesRichness"
