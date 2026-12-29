@@ -144,12 +144,12 @@ plot_trendlines <- function(sys, param, activity_label, depth_label, y_labels){
     # Creates ResultTable to display statistics below plot
     ResultTable <- skt_data_combined[System==sys & ParameterName==param, ] %>%
       select(Type, RelativeDepth, N_Data, N_Years, Median, Independent, tau, p,
-             SennSlope, SennIntercept, ChiSquared, pChiSquared, Trend)
+             SenSlope, SenIntercept, ChiSquared, pChiSquared, Trend)
     # Create table object
     t1 <- ggtexttable(ResultTable, rows=NULL,
                       theme=ttheme(base_size=8)) %>%
                       tab_add_footnote(text="p < 0.00005 appear as 0 due to rounding.\n
-                      SennIntercept is intercept value at beginning of
+                      SenIntercept is intercept value at beginning of
                       record for monitoring location",
                       size=10, face="italic")
     
@@ -293,11 +293,10 @@ map <- function(type="SAV", output="all", sys){
 
 plot_files <- list.files("output/Figures/", full.names = TRUE)
 
-sav_plots <- function(sys, plot_files, plot_type){
+get_plot <- function(sys, plot_files, plot_type){
   sys_abrev <- gsub(" ", "_", sys)
   sys_files <- str_subset(plot_files, sys_abrev)
-  plot <- readRDS(str_subset(sys_files, plot_type))
-  return(plot)
+  str_subset(sys_files, plot_type)
 }
 
 ```
@@ -349,8 +348,8 @@ cat("  \n")
 
 ```{r system_plots, results='asis', eval=TRUE, fig.height=11, fig.width=7}
 
-for(sys in unique(wq_data$System)[1]){
-# for(sys in unique(wq_data$System)){
+# for(sys in unique(wq_data$System)[1]){
+for(sys in unique(wq_data$System)){
   cat("  \n")
   cat("\\newpage")
   cat("  \n")
@@ -366,7 +365,7 @@ for(sys in unique(wq_data$System)[1]){
     filter(System==sys) %>%
     mutate("Period-of-Record" = paste0(EarliestYear, " - ", LatestYear)) %>%
     select("Type", "ParameterName", "Period-of-Record", "N_Years", "N_Data", 
-           "SufficientData", "SennSlope", "SennIntercept", "p", "Trend")
+           "SufficientData", "SenSlope", "SenIntercept", "p", "Trend")
   
   
   # Convert "_" to "-" in column names to prevent LaTeX error
@@ -514,7 +513,7 @@ for(sys in unique(wq_data$System)[1]){
     # Three plot types, select which to include
     plot_types <- c("trendplot","barplot") # don't display multiplot
     # plot_types <- c("multiplot","trendplot","barplot")
-
+    
     for(plot_type in plot_types){
       # Set report subtitles
       if(plot_type == "multiplot"){
@@ -528,7 +527,9 @@ for(sys in unique(wq_data$System)[1]){
       cat("  \n")
       cat(subtitle, "\n\n")
       cat("  \n")
-      SEACAR::subchunkify(sav_plots(sys, plot_files, plot_type), 9, 10)
+      plot_loc <- get_plot(sys, plot_files, plot_type)
+      fig_caption <- SEACAR::FigureCaptions[PlotType==plot_type, FigureCaptions]
+      SEACAR::subchunkify(cat("![", fig_caption, "](", plot_loc,")"))
       cat("  \n")
       if(plot_type=="trendplot"){
         SEACAR::subchunkify(sav_trend_table(sys))
@@ -543,7 +544,7 @@ for(sys in unique(wq_data$System)[1]){
 ```
 
 
-```{r SAV_plots_all_systems, results='asis', fig.height=9, fig.width=10, eval=TRUE}
+```{r SAV_plots_all_systems, results='asis', fig.height=9, fig.width=10, eval=FALSE}
 cat("  \n")
 cat("\\newpage")
 cat("  \n")
@@ -551,7 +552,7 @@ cat("# Submerged Aquatic Vegetation - Generalized Additive Models")
 cat("  \n")
 cat("Models generated for all systems")
 cat("  \n")
-# save_display_gam("print")
+save_display_gam("print")
 cat("  \n")
 ```
 

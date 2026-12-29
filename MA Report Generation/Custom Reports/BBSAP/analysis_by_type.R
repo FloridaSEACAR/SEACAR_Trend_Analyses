@@ -395,21 +395,21 @@ for(i in 1:length(all_params)){
                 "Independent" = SKT.ind,
                 "tau" = SKT$estimate[1],
                 "p" = SKT$p.value[2],
-                "SennSlope" = SKT$estimate[2],
-                "SennIntercept" = SKT$estimate[3],
+                "SenSlope" = SKT$estimate[2],
+                "SenIntercept" = SKT$estimate[3],
                 "ChiSquared" = SKT$statistic[1],
                 "pChiSquared" = SKT$p.value[1]
               )
               
               # If the p value is less than 5% and the slope is greater than 10% of the
               # median value, the trend is large (2).
-              if (skt_stats_df$p < .05 & abs(skt_stats_df$SennSlope) >
+              if (skt_stats_df$p < .05 & abs(skt_stats_df$SenSlope) >
                   abs(SKT.med) / 10.) {
                 skt_stats_df$Trend <- 2
                 
                 # If the p value is less than 5% and the slope is less than 10% of the
                 # median value, there is a trend (1).
-              }else if (skt_stats_df$p < .05 & abs(skt_stats_df$SennSlope) <
+              }else if (skt_stats_df$p < .05 & abs(skt_stats_df$SenSlope) <
                         abs(SKT.med) / 10.) {
                 skt_stats_df$Trend <- 1
                 
@@ -417,8 +417,8 @@ for(i in 1:length(all_params)){
               }else {
                 skt_stats_df$Trend <- 0
               }
-              # Sets the sign of the trend based on Senn Slope direction
-              if (skt_stats_df$SennSlope <= 0) {
+              # Sets the sign of the trend based on Sen Slope direction
+              if (skt_stats_df$SenSlope <= 0) {
                 skt_stats_df$Trend <- -skt_stats_df$Trend
               }
               skt_stats <- bind_rows(skt_stats, skt_stats_df)
@@ -441,8 +441,8 @@ for(i in 1:length(all_params)){
         skt_stats$tau <- round(as.numeric(skt_stats$tau), digits=4)
         skt_stats$p <- format(round(as.numeric(skt_stats$p), digits=4),
                               scientific=FALSE)
-        skt_stats$SennSlope <- as.numeric(skt_stats$SennSlope)
-        skt_stats$SennIntercept <- as.numeric(skt_stats$SennIntercept)
+        skt_stats$SenSlope <- as.numeric(skt_stats$SenSlope)
+        skt_stats$SenIntercept <- as.numeric(skt_stats$SenIntercept)
         skt_stats$ChiSquared <- round(as.numeric(skt_stats$ChiSquared), digits=4)
         skt_stats$pChiSquared <- round(as.numeric(skt_stats$pChiSquared), digits=4)
         skt_stats$Trend <- as.integer(skt_stats$Trend)

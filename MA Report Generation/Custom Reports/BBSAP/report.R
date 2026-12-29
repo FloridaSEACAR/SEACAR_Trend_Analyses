@@ -32,11 +32,12 @@ setwd(wd)
 
 # Creates folders for outputs
 folder_paths <- c("output", "output/tables","output/maps", 
-                  "output/Figures", "output/rds", "output/rds/plots", "output/rds/maps/")
+                  "output/Figures", "output/rds", "output/rds/plots", "output/rds/maps/",
+                  "output/Figures/rds")
 for(path in folder_paths){if(!dir.exists(path)){dir.create(path)}}
 
 # Data Prep ----
-source("../../../SEACAR_data_location.R")
+source("../../../../seacar_data_location.R")
 
 # Read in files, separate into WQ and SAV
 files <- list.files(seacar_data_location, full.names = TRUE)
@@ -56,8 +57,7 @@ for(file in wq_files){
   # Read in data file, subset for Include, MADup and BBSAP
   file_short <- tail(str_split(file, "/")[[1]],1)
   print(glue("Reading in {file_short}"))
-  data <- fread(file, sep='|', na.strings = "NULL")
-  data <- data[Include==1 & str_detect(ManagedAreaName, ma), ] %>% select(-ExportVersion)
+  data <- fread(file, sep='|', na.strings = "NULL")[Include==1 & str_detect(ManagedAreaName, ma), ] %>% select(-ExportVersion)
   
   # If there is data for BBSAP, append to directory
   if(nrow(data)>0){
@@ -172,16 +172,16 @@ skt_data_combined$LastSampleDate <- as.POSIXct(skt_data_combined$LastSampleDate)
 
 fwrite(skt_data_combined, "output/tables/Discrete_WQ_SKT_Stats.txt", sep="|")
 
-skt_data_combined$SennSlope <- round(skt_data_combined$SennSlope, 3)
-skt_data_combined$SennIntercept <- round(skt_data_combined$SennIntercept, 2)
+skt_data_combined$SenSlope <- round(skt_data_combined$SenSlope, 3)
+skt_data_combined$SenIntercept <- round(skt_data_combined$SenIntercept, 2)
 skt_data_combined$ChiSquared <- round(skt_data_combined$ChiSquared, 2)
 
 # KT Plot info
 skt_data_combined <- skt_data_combined %>%
   mutate(start_x = decimal_date(EarliestSampleDate),
          end_x = decimal_date(LastSampleDate),
-         start_y = (start_x - EarliestYear) * SennSlope + SennIntercept,
-         end_y = (end_x - EarliestYear) * SennSlope + SennIntercept) %>%
+         start_y = (start_x - EarliestYear) * SenSlope + SenIntercept,
+         end_y = (end_x - EarliestYear) * SenSlope + SenIntercept) %>%
   select(-ActivityType) # Remove activity type to enable proper merging in next step
 
 # Combine skt_stats and YM stats
@@ -255,17 +255,23 @@ for(sys in unique(map_df$System)){
   saveRDS(map, file = paste0("output/rds/maps/",sys,"_map.rds"))
 }
 
-# map <- leaflet(map_df) %>% 
-#   addProviderTiles(providers$CartoDB.PositronNoLabels,
-#                    group = "Positron by CartoDB") %>%
-#   addCircleMarkers(lat = ~OriginalLatitude, lng = ~OriginalLongitude,
-#                    weight = 0.5, fillOpacity = 0.4, opacity = 0.4, color = "black",
-#                    fillColor = ~sysPal(System))
-# 
-# map <- map %>%
-#   addLayersControl(baseGroups = c("Positron by CartoDB"),
-#                    overlayGroups = groupNames,
-#                    options = layersControlOptions(collapsed=TRUE))
+##### Save relevant plots as png to dashboard www folder
+files_to_copy <- list.files("output/Figures/rds", pattern = "SAV_BBpct|SAV_PA", full=T)
+for(file in files_to_copy){
+  plot <- readRDS(file)
+  file_name <- paste0(str_split_1(tail(str_split_1(file, "/"), 1), ".rds")[1], ".png")
+  file_loc <- paste0("output/Figures/")
+  file_loc_dashboard <- paste0("BBSAP_dashboard/www/figures/")
+  h <- if(str_detect(file, "multiplot")){
+    # Number of species
+    n_sp <- length(unique(plot$data$analysisunit_halid))
+    if(n_sp<4) 4 else if(n_sp<7) 6 else 8
+  } else if(str_detect(file, "trendplot")) 6 else 8
+  # Save figures to output
+  ggsave(plot = plot, filename = paste0(file_loc, file_name), height = h, width = 8)
+  # Save figures to dashboard location
+  ggsave(plot = plot, filename = paste0(file_loc_dashboard, file_name), height = h, width = 8)
+}
 
 ##### Export .rds objects for Dashboard use
 YM_Stats <- bind_rows(data_directory[["YM_Stats"]])

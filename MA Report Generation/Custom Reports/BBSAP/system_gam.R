@@ -130,14 +130,14 @@ for (sp in names(model_results)) {
 save_display_gam <- function(output){
   for(i in seq_along(plot_list)){
     # Output file name
-    file_name <- paste0("output/Figures/BBSAP_",
-                        gsub(" ","_",names(plot_list)[[i]]))
+    file_name_stem <- paste0("BBSAP_", gsub(" ","_",names(plot_list)[[i]]))
+    file_name <- paste0("output/Figures/rds/", file_name_stem)
     if(output=="rds"){
       # Save RDS object for use in report
       saveRDS(plot_list[[i]], file = paste0(file_name,".rds"))
     } else if(output=="png"){
       # Save .png separately
-      ggsave(paste0(file_name,".png"), plot_list[[i]],
+      ggsave(paste0("output/Figures/", file_name_stem,".png"), plot_list[[i]],
              width = 8, height = 6, dpi = 300)
     } else if(output=="print"){
       # Print plots within report
