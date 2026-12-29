@@ -11,6 +11,8 @@
 # setwd(wd)
 ###############################################
 
+carto_key <- Sys.getenv("carto_key")
+
 library(data.table)
 library(dplyr)
 library(stringr)
@@ -39,8 +41,7 @@ plot_theme <- theme_bw() +
         plot.subtitle=element_text(hjust=0.5, size=12, color="#314963"),
         plot.background = element_rect(fill="transparent", colour = NA),
         legend.title=element_text(size=14),
-        legend.text = element_text(size=12),
-        legend.text.align = 0,
+        legend.text = element_text(size=12, hjust=0),
         legend.background = element_rect(fill = "transparent"),
         axis.title.x = element_text(size=12, margin = margin(t = 5, r = 0,
                                                              b = 10, l = 0)),
@@ -114,11 +115,11 @@ plot_discrete <- function(sys, param, data, output = "plot"){
   # Creates ResultTable to display statistics below plot
   ResultTable <- skt_data_combined[System==sys & ParameterName==param, ] %>%
     select(Type, RelativeDepth, N_Data, N_Years, Median, Independent, tau, p,
-           SennSlope, SennIntercept, ChiSquared, pChiSquared, Trend)
+           SenSlope, SenIntercept, ChiSquared, pChiSquared, Trend)
   # Create table object
   # t1 <- ggtexttable(ResultTable, rows=NULL, theme=ttheme(base_size=10)) # %>%
     # tab_add_footnote(text="p < 0.00005 appear as 0 due to rounding.\n
-    #                   SennIntercept is intercept value at beginning of
+    #                   SenIntercept is intercept value at beginning of
     #                   record for monitoring location",
     #                  size=10, face="italic")
   
@@ -147,9 +148,9 @@ wqModelResults <- function(sys, param, type){
       (param == "All" | ParameterName == param),
       (type == "All" | Type == type)) %>%
     mutate(Period = paste0(EarliestYear, " - ", LatestYear)) %>%
-    select(System, Type, ParameterName, RelativeDepth, ActivityType, 
-           SufficientData, N_Data, N_Years, Period, Median, p, SennSlope, 
-           SennIntercept, ChiSquared, pChiSquared, Trend)
+    select(System, Type, ParameterName, RelativeDepth,  
+           SufficientData, N_Data, N_Years, Period, Median, p, SenSlope, 
+           SenIntercept, ChiSquared, pChiSquared, Trend)
 }
 
 savModelResults <- function(sys){
@@ -157,7 +158,7 @@ savModelResults <- function(sys){
     filter((sys == "All" | System==sys)) %>%
     mutate(Period = paste0(EarliestYear, " - ", LatestYear)) %>%
     select(System, Species, N_Data, N_Years, Period, LME_Intercept, LME_Slope, 
-           p, StatisticalTrend)
+           p, TrendText) %>% rename("Trend Status" = "TrendText")
 }
 
 # Show SAV plots, ret determines what the function returns
@@ -236,7 +237,7 @@ for(file in files_to_load){
 params <- unique(map_df$ParameterName)
 # Available systems, N to S order
 systems <- c("St. Marks", "Aucilla", "Econfina", "Keaton Beach", "Steinhatchee", 
-             "Horseshoe Beach", "Suwanee", "Cedar Key", "Waccasassa")
+             "Horseshoe Beach", "Suwannee", "Cedar Key", "Waccasassa")
 # System names with a * denoting Systems with SAV
 sys_star <- ifelse(systems %in% sys_include, paste0(systems, " *"), systems)
 sys_list <- systems
@@ -251,7 +252,12 @@ groupNames <- c()
 for(sys in unique(map_df$System)){
   
   # Blank map for each system to fill with parameter information
-  map <- leaflet() %>% addProviderTiles(providers$CartoDB.PositronNoLabels)
+  map <- leaflet() %>% 
+    addTiles(
+      urlTemplate = paste0("https://basemaps.cartocdn.com/rastertiles/light_nolabels/{z}/{x}/{y}.png?key=", carto_key),
+      attribution = '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors &copy; <a href="https://carto.com">CARTO</a>',
+      group = "Positron by CartoDB"
+    )
   
   for(type in map_df[System==sys, unique(Type)]){
     type_params <- map_df[System==sys & Type==type, unique(ParameterName)]
@@ -289,10 +295,14 @@ for(sys in unique(map_df$System)){
 
 allMap_df <- setDT(map_df %>% 
   group_by(System, ProgramLocationID, OriginalLatitude, OriginalLongitude, Type) %>% 
-  summarise())
+  reframe())
 
-allMap <- leaflet() %>% addProviderTiles(providers$CartoDB.PositronNoLabels,
-                                         group = "Positron by CartoDB")
+allMap <- leaflet() %>% 
+  addTiles(
+    urlTemplate = paste0("https://basemaps.cartocdn.com/rastertiles/light_nolabels/{z}/{x}/{y}.png?key=", carto_key),
+    attribution = '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors &copy; <a href="https://carto.com">CARTO</a>',
+    group = "Positron by CartoDB"
+  )
 for(type in unique(allMap_df$Type)){
   allMap <- allMap %>%
     addCircleMarkers(data = allMap_df[Type==type, ], lat = ~OriginalLatitude, lng = ~OriginalLongitude,
@@ -320,7 +330,11 @@ sidebar <- dashboardSidebar(
     menuItem("WQ Model Results", tabName = "wq_model_results", icon = icon("table")),
     menuItem("SAV Model Results", tabName = "sav_model_results", icon = icon("table")),
     selectInput(inputId = "systemSelect",
-                label = "Select a System to view",
+                label = tagList(
+                  "Select a System to view",
+                  tags$br(),
+                  tags$small("* denotes systems with SAV data")
+                ),
                 choices = c("All", sys_list),
                 selected = "All"),
     selectizeInput(inputId = "paramSelect",
@@ -580,7 +594,7 @@ server <- function(input, output, session){
   })
   
   output$downloadWQ <- downloadHandler(
-    filename = function(){"BBSAP_Discrete_WQ_SKT_Stats.txt"},
+    filename = function(){"BBSAP_Discrete_WQ_SKT_Stats.csv"},
     content = function(file){
       write.csv(skt_data_combined %>% select(-c(start_x, end_x, start_y, end_y)), 
                 file, row.names = FALSE)
@@ -588,7 +602,7 @@ server <- function(input, output, session){
   )
   
   output$downloadSAV <- downloadHandler(
-    filename = function(){"BBSAP_SAV_BBpct_LMEresults_All.txt"},
+    filename = function(){"BBSAP_SAV_BBpct_LMEresults_All.csv"},
     content = function(file){
       write.csv(sav_stats, 
                 file, row.names = FALSE)
@@ -601,9 +615,11 @@ server <- function(input, output, session){
 shinyApp(ui = ui, server = server)
 
 # library(rsconnect)
+# wd <- dirname(getActiveDocumentContext()$path)
 # deployApp(appFiles = c("app.R", "UI_Snippets.R",
 #                        "rds/data_combined.rds", "rds/publish_date.rds",
 #                        "rds/skt_data_combined.rds", "rds/map_df.rds",
 #                        "rds/sav_map_df.rds", "rds/sys_include.rds", "rds/sav_stats.rds",
 #                        "www/style.css", "www/dep-logos.png", "www/figures",
-#                        "data/WebsiteParameters.csv"))
+#                        "data/WebsiteParameters.csv"),
+#           appDir = wd)
